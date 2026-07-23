@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>UNO! Multiplayer</title>
+    <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --card-w: min(16vw, 70px);
+            --card-h: min(22vw, 100px);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        body {
+            background: #CC0000;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+            min-height: 100dvh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: fixed;
+            width: 100%;
+            top: 0;
+            left: 0;
+            overflow-y: auto;
+        }
+
+        .screen {
+            width: 100%;
+            max-width: 500px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* Меню */
+        .menu-card {
+            background: rgba(0,0,0,0.3);
+            border-radius: 20px;
+            padding: 20px;
+            color: white;
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255,255,255,0.2);
+        }
+
+        h1 {
+            text-align: center;
+            font-size: clamp(2.5rem, 8vw, 4rem);
+            font-weight: 900;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+            color: white;
+            letter-spacing: 5px;
+        }
+
+        h2 {
+            font-size: clamp(1.2rem, 4vw, 1.5rem);
+            margin-bottom: 10px;
+        }
+
+        input, button {
+            width: 100%;
+            padding: 14px;
+            border-radius: 12px;
+            border: none;
+            font-size: clamp(0.9rem, 3vw, 1.1rem);
+            margin: 5px 0;
+            font-family: inherit;
+        }
+
+        input {
+            background: white;
+            text-transform: uppercase;
+            text-align: center;
+            font-weight: bold;
+            letter-spacing: 3px;
+        }
+
+        button {
+            background: #FFCC00;
+            color: #CC0000;
+            font-weight: 900;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+
+        button:active {
+            transform: scale(0.96);
+        }
+
+        button.secondary {
+            background: white;
+            color: #333;
+        }
+
+        button.danger {
+            background: #333;
+            color: white;
+        }
+
+        .player-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 10px 0;
+        }
+
+        .player-tag {
+            background: rgba(255,255,255,0.2);
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .player-tag .crown {
+            font-size: 1.2rem;
+        }
+
+        .connection-status {
+            text-align: center;
+            padding: 10px;
+            border-radius: 10px;
+            font-weight: bold;
+            font-size: 0.9rem;
+            background: rgba(0,0,0,0.3);
+        }
+
+        .status-connected {
+            background: #27ae60 !important;
+        }
+
+        .status-connecting {
+            background: #f39c12 !important;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+
+        /* Игра */
+        .game-container {
+            width: 100%;
+            height: 100vh;
+            height: 100dvh;
+            max-width: 500px;
+            display: flex;
+            flex-direction: column;
+            background: #CC0000;
+        }
+
+        .game-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            background: rgba(0,0,0,0.2);
+            color: white;
+            font-weight: bold;
+            font-size: clamp(0.8rem, 2.5vw, 1rem);
+        }
+
+        .other-players {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            padding: 10px;
+            overflow-y: auto;
+            max-height: 30vh;
+        }
+
+        .opponent-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 5px;
+            background: rgba(0,0,0,0.1);
+            border-radius: 10px;
+            color: white;
+        }
+
+        .opponent-name {
+            font-weight: bold;
+            font-size: clamp(0.7rem, 2vw, 0.9rem);
+            min-width: 60px;
+            text-align: center;
+        }
+
+        .opponent-cards {
+            display: flex;
+            gap: 2px;
+            flex-wrap: wrap;
+        }
+
+        .mini-card {
+            width: clamp(25px, 6vw, 35px);
+            height: clamp(35px, 8vw, 48px);
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            border-radius: 4px;
+            border: 1.5px solid gold;
+        }
+
+        .active-player {
+            background: rgba(255,215,0,0.3) !important;
+            border: 2px solid gold !important;
+        }
+
+        .play-zone {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+            padding: 15px;
+            background: rgba(0,0,0,0.15);
+        }
+
+        .draw-pile {
+            width: var(--card-w);
+            height: var(--card-h);
+            background: linear-gradient(135deg, #FF6B6B, #CC0000);
+            border-radius: 8px;
+            border: 3px solid white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: 0.2s;
+            color: white;
+            font-weight: 900;
+            font-size: clamp(0.7rem, 2vw, 0.9rem);
+            text-align: center;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.4);
+        }
+
+        .draw-pile:active {
+            transform: scale(0.93);
+        }
+
+        .discard-card {
+            width: var(--card-w);
+            height: var(--card-h);
+            border-radius: 8px;
+            border: 3px solid white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.4);
+            position: relative;
+        }
+
+        .discard-card .value {
+            font-weight: 900;
+            font-size: clamp(1.5rem, 5vw, 2.2rem);
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.4);
+        }
+
+        .card-red { background: #FF0000; }
+        .card-blue { background: #0066FF; }
+        .card-green { background: #00AA00; }
+        .card-yellow { background: #FFCC00; }
+        .card-wild { background: conic-gradient(#FF0000, #FFCC00, #00AA00, #0066FF, #FF0000); }
+
+        .my-area {
+            flex: 1.5;
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            background: rgba(0,0,0,0.2);
+        }
+
+        .my-cards {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 6px;
+            padding: 5px;
+            align-content: flex-start;
+        }
+
+        .my-card {
+            width: var(--card-w);
+            height: var(--card-h);
+            border-radius: 8px;
+            border: 3px solid white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            position: relative;
+            font-weight: 900;
+            font-size: clamp(1.5rem, 5vw, 2.2rem);
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.4);
+        }
+
+        .my-card:active {
+            transform: translateY(-15px);
+            box-shadow: 0 15px 30px rgba(0,0,0,0.5);
+        }
+
+        .my-card.disabled {
+            opacity: 0.5;
+            pointer-events: none;
+            filter: grayscale(30%);
+        }
+
+        .uno-btn {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            width: clamp(55px, 14vw, 75px);
+            height: clamp(55px, 14vw, 75px);
+            border-radius: 50%;
+            background: #FF0000;
+            border: 4px solid white;
+            color: white;
+            font-weight: 900;
+            font-size: clamp(0.8rem, 3vw, 1.1rem);
+            cursor: pointer;
+            box-shadow: 0 5px 20px rgba(255,0,0,0.5);
+            z-index: 100;
+            animation: pulse 2s infinite;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .color-picker-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+        }
+
+        .color-picker {
+            background: white;
+            border-radius: 20px;
+            padding: 20px;
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .color-dot {
+            width: clamp(45px, 11vw, 60px);
+            height: clamp(45px, 11vw, 60px);
+            border-radius: 50%;
+            border: 3px solid #333;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .color-dot:active {
+            transform: scale(1.2);
+        }
+
+        .toast {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.9);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            font-weight: bold;
+            z-index: 300;
+            font-size: clamp(0.8rem, 2.5vw, 1rem);
+            animation: fadeInOut 2s forwards;
+            text-align: center;
+        }
+
+        @keyframes fadeInOut {
+            0% { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+            20% { opacity: 1; transform: translateX(-50%) translateY(0); }
+            80% { opacity: 1; }
+            100% { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+        }
+
+        .direction-indicator {
+            display: inline-block;
+            font-size: 1.2rem;
+            animation: bounce 0.5s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-5px); }
+        }
+
+        @media (max-width: 400px) {
+            :root {
+                --card-w: 15vw;
+                --card-h: 21vw;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ЭКРАН МЕНЮ -->
+<div id="menuScreen" class="screen">
+    <h1>🎮 UNO!</h1>
+    
+    <div class="menu-card">
+        <input type="text" id="playerNameInput" placeholder="ТВОЁ ИМЯ" maxlength="15">
+        
+        <button onclick="createGame()">🎯 СОЗДАТЬ ИГРУ</button>
+        
+        <div style="margin-top: 15px;">
+            <p style="text-align: center; font-weight: bold;">ИЛИ ПРИСОЕДИНИТЬСЯ</p>
+            <input type="text" id="roomIdInput" placeholder="ID КОМНАТЫ" maxlength="20" style="text-transform: none;">
+            <button onclick="joinGame()" class="secondary">🔗 ПОДКЛЮЧИТЬСЯ</button>
+        </div>
+    </div>
+
+    <div id="myRoomInfo" class="menu-card hidden">
+        <p style="font-weight: bold;">🏠 ТВОЯ КОМНАТА:</p>
+        <h2 id="myRoomId" style="letter-spacing: 3px; word-break: break-all;"></h2>
+        <p style="font-size: 0.8rem; opacity: 0.8;">Отправь этот ID друзьям</p>
+        
+        <div class="player-list" id="playerList"></div>
+        <div class="connection-status" id="connectionStatus">Ожидание игроков...</div>
+        
+        <button onclick="startGame()" id="startGameBtn">🚀 НАЧАТЬ ИГРУ</button>
+        <button onclick="copyRoomId()" class="secondary">📋 КОПИРОВАТЬ ID</button>
+    </div>
+</div>
+
+<!-- ЭКРАН ИГРЫ -->
+<div id="gameScreen" class="game-container hidden">
+    <div class="game-top">
+        <span id="directionIndicator"></span>
+        <span id="turnInfo">🎯 Ход: ...</span>
+        <span id="deckCount">🎴 76</span>
+    </div>
+
+    <div class="other-players" id="otherPlayers"></div>
+
+    <div class="play-zone">
+        <div class="draw-pile" id="drawPileBtn">
+            🎴<br>ВЗЯТЬ
+        </div>
+        <div class="discard-card" id="discardCard">
+            <span class="value">?</span>
+        </div>
+    </div>
+
+    <div class="my-area">
+        <div class="my-cards" id="myCards"></div>
+    </div>
+
+    <div class="uno-btn" id="unoGameBtn">UNO</div>
+</div>
+
+<!-- ВЫБОР ЦВЕТА -->
+<div id="colorPickerOverlay" class="color-picker-overlay hidden">
+    <div class="color-picker">
+        <div class="color-dot" style="background:#FF0000;" onclick="pickColor('red')"></div>
+        <div class="color-dot" style="background:#0066FF;" onclick="pickColor('blue')"></div>
+        <div class="color-dot" style="background:#00AA00;" onclick="pickColor('green')"></div>
+        <div class="color-dot" style="background:#FFCC00;" onclick="pickColor('yellow')"></div>
+    </div>
+</div>
+
+<script>
+// ==================== PEERJS P2P ЛОГИКА ====================
+const COLORS = ['red', 'blue', 'green', 'yellow'];
+const VALUES = ['0','1','2','3','4','5','6','7','8','9','skip','+2','reverse'];
+const MAX_PLAYERS = 6;
+
+let peer;
+let myPeerId;
+let connections = {}; // peerId -> DataConnection
+let players = []; // [{id, name, cards, isHost}]
+let myPlayerIndex = 0;
+let isHost = false;
+let gameState = null; // вся игра хранится у хоста
+
+// ==================== ИНИЦИАЛИЗАЦИЯ PEER ====================
+function initPeer() {
+    const name = document.getElementById('playerNameInput').value.trim();
+    if (!name) {
+        showToast('Введи имя!');
+        return false;
+    }
+    
+    peer = new Peer();
+    
+    peer.on('open', (id) => {
+        myPeerId = id;
+        console.log('Мой Peer ID:', id);
+    });
+    
+    peer.on('connection', (conn) => {
+        console.log('Входящее соединение от:', conn.peer);
+        setupConnection(conn);
+    });
+    
+    peer.on('error', (err) => {
+        console.error('Peer ошибка:', err);
+        showToast('Ошибка соединения');
+    });
+    
+    return true;
+}
+
+function setupConnection(conn) {
+    conn.on('open', () => {
+        connections[conn.peer] = conn;
+        console.log('Соединение установлено с:', conn.peer);
+        
+        // Если мы хост, отправляем текущее состояние
+        if (isHost && players.length > 0) {
+            conn.send({
+                type: 'sync-players',
+                players: players.map(p => ({ id: p.id, name: p.name, isHost: p.isHost }))
+            });
+        }
+    });
+    
+    conn.on('data', (data) => {
+        handleMessage(conn.peer, data);
+    });
+    
+    conn.on('close', () => {
+        console.log('Соединение закрыто:', conn.peer);
+        delete connections[conn.peer];
+        removePlayer(conn.peer);
+    });
+}
+
+function handleMessage(fromPeerId, data) {
+    console.log('Получено сообщение:', data.type);
+    
+    switch(data.type) {
+        case 'join-request':
+            if (isHost && players.length < MAX_PLAYERS) {
+                const newPlayer = {
+                    id: fromPeerId,
+                    name: data.name,
+                    cards: [],
+                    isHost: false
+                };
+                players.push(newPlayer);
+                broadcastToAll({
+                    type: 'sync-players',
+                    players: players.map(p => ({ id: p.id, name: p.name, isHost: p.isHost }))
+                });
+                updatePlayerListUI();
+            }
+            break;
+            
+        case 'sync-players':
+            players = data.players;
+            updatePlayerListUI();
+            break;
+            
+        case 'game-start':
+            gameState = data.gameState;
+            myPlayerIndex = players.findIndex(p => p.id === myPeerId);
+            showGameScreen();
+            renderGame();
+            break;
+            
+        case 'game-update':
+            gameState = data.gameState;
+            renderGame();
+            break;
+            
+        case 'game-over':
+            showToast(`🏆 Победитель: ${data.winnerName}!`);
+            setTimeout(() => location.reload(), 3000);
+            break;
+    }
+}
+
+function broadcastToAll(data) {
+    Object.values(connections).forEach(conn => {
+        if (conn.open) {
+            conn.send(data);
+        }
+    });
+}
+
+function sendToHost(data) {
+    const hostPlayer = players.find(p => p.isHost);
+    if (hostPlayer && connections[hostPlayer.id]) {
+        connections[hostPlayer.id].send(data);
+    }
+}
+
+// ==================== МЕНЮ ====================
+function createGame() {
+    if (!initPeer()) return;
+    
+    isHost = true;
+    const name = document.getElementById('playerNameInput').value.trim();
+    
+    players = [{
+        id: myPeerId,
+        name: name,
+        cards: [],
+        isHost: true
+    }];
+    
+    // Ждём пока peer откроется
+    setTimeout(() => {
+        document.getElementById('myRoomId').textContent = myPeerId;
+        document.getElementById('myRoomInfo').classList.remove('hidden');
+        document.getElementById('connectionStatus').textContent = 'Ожидание игроков...';
+        document.getElementById('connectionStatus').className = 'connection-status status-connecting';
+        updatePlayerListUI();
+    }, 500);
+}
+
+function joinGame() {
+    if (!initPeer()) return;
+    
+    const name = document.getElementById('playerNameInput').value.trim();
+    const roomId = document.getElementById('roomIdInput').value.trim();
+    
+    if (!roomId) {
+        showToast('Введи ID комнаты!');
+        return;
+    }
+    
+    isHost = false;
+    
+    setTimeout(() => {
+        const conn = peer.connect(roomId, {
+            reliable: true
+        });
+        
+        setupConnection(conn);
+        
+        conn.on('open', () => {
+            conn.send({
+                type: 'join-request',
+                name: name,
+                peerId: myPeerId
+            });
+            document.getElementById('myRoomInfo').classList.remove('hidden');
+            document.getElementById('myRoomId').textContent = 'Подключение...';
+            document.getElementById('connectionStatus').textContent = 'Подключаемся...';
+            document.getElementById('connectionStatus').className = 'connection-status status-connecting';
+            document.getElementById('startGameBtn').classList.add('hidden');
+        });
+    }, 500);
+}
+
+function updatePlayerListUI() {
+    const listEl = document.getElementById('playerList');
+    listEl.innerHTML = players.map(p => `
+        <div class="player-tag">
+            ${p.isHost ? '<span class="crown">👑</span>' : '🎭'}
+            ${p.name}
+            ${p.id === myPeerId ? '(ты)' : ''}
+        </div>
+    `).join('');
+    
+    const statusEl = document.getElementById('connectionStatus');
+    if (players.length >= 2) {
+        statusEl.textContent = `✅ ${players.length} игроков подключено`;
+        statusEl.className = 'connection-status status-connected';
+        if (isHost) {
+            document.getElementById('startGameBtn').classList.remove('hidden');
+        }
+    } else {
+        statusEl.textContent = 'Ожидание игроков...';
+        statusEl.className = 'connection-status status-connecting';
+    }
+    
+    // Обновляем и в игре если она идёт
+    if (gameState && document.getElementById('gameScreen').classList.contains('hidden') === false) {
+        renderGame();
+    }
+}
+
+function startGame() {
+    if (!isHost || players.length < 2) {
+        showToast('Нужно минимум 2 игрока!');
+        return;
+    }
+    
+    // Создаём колоду
+    let deck = createDeck();
+    
+    // Раздаём карты
+    players.forEach(p => {
+        p.cards = [];
+        for (let i = 0; i < 7; i++) {
+            p.cards.push(deck.pop());
+        }
+    });
+    
+    // Первая карта
+    let firstCard;
+    do {
+        firstCard = deck.pop();
+    } while (firstCard && firstCard.color === 'wild');
+    
+    gameState = {
+        players: players,
+        deck: deck,
+        discardPile: [firstCard],
+        currentColor: firstCard.color,
+        currentValue: firstCard.value,
+        currentPlayerIndex: 0,
+        direction: 1,
+        status: 'playing'
+    };
+    
+    myPlayerIndex = 0;
+    
+    broadcastToAll({
+        type: 'game-start',
+        gameState: gameState
+    });
+    
+    showGameScreen();
+    renderGame();
+}
+
+function removePlayer(peerId) {
+    players = players.filter(p => p.id !== peerId);
+    updatePlayerListUI();
+    
+    if (isHost && gameState) {
+        gameState.players = players;
+        broadcastToAll({
+            type: 'game-update',
+            gameState: gameState
+        });
+    }
+    
+    showToast('Игрок отключился');
+}
+
+function copyRoomId() {
+    const roomId = document.getElementById('myRoomId').textContent;
+    navigator.clipboard.writeText(roomId).then(() => {
+        showToast('ID скопирован!');
+    }).catch(() => {
+        showToast('Не удалось скопировать');
+    });
+}
+
+// ==================== ИГРОВАЯ ЛОГИКА ====================
+function createDeck() {
+    let deck = [];
+    COLORS.forEach(color => {
+        deck.push({ color, value: '0' });
+        for (let i = 0; i < 2; i++) {
+            VALUES.slice(1).forEach(val => deck.push({ color, value: val }));
+        }
+    });
+    for (let i = 0; i < 4; i++) {
+        deck.push({ color: 'wild', value: 'wild' });
+        deck.push({ color: 'wild', value: 'wild+4' });
+    }
+    return shuffle(deck);
+}
+
+function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+function canPlayCard(card) {
+    if (!gameState.currentColor || card.color === 'wild') return true;
+    if (card.color === gameState.currentColor) return true;
+    if (card.value === gameState.currentValue) return true;
+    return false;
+}
+
+function formatValue(card) {
+    if (card.value === 'skip') return '⊘';
+    if (card.value === '+2') return '+2';
+    if (card.value === 'reverse') return '↻';
+    if (card.value === 'wild') return 'W';
+    if (card.value === 'wild+4') return '+4';
+    return card.value;
+}
+
+function showGameScreen() {
+    document.getElementById('menuScreen').classList.add('hidden');
+    document.getElementById('gameScreen').classList.remove('hidden');
+}
+
+function renderGame() {
+    if (!gameState) return;
+    
+    const me = gameState.players[myPlayerIndex];
+    const currentPlayer = gameState.players[gameState.currentPlayerIndex];
+    const isMyTurn = gameState.currentPlayerIndex === myPlayerIndex;
+    
+    // Инфо хода
+    document.getElementById('turnInfo').textContent = isMyTurn ? '🎯 ТВОЙ ХОД!' : `Ход: ${currentPlayer.name}`;
+    document.getElementById('directionIndicator').textContent = gameState.direction === 1 ? '➡️' : '⬅️';
+    document.getElementById('deckCount').textContent = `🎴 ${gameState.deck.length}`;
+    
+    // Карта сброса
+    const topCard = gameState.discardPile[gameState.discardPile.length - 1];
+    const discardEl = document.getElementById('discardCard');
+    discardEl.className = `discard-card card-${topCard.color}`;
+    discardEl.querySelector('.value').textContent = formatValue(topCard);
+    
+    // Мои карты
+    const myCardsEl = document.getElementById('myCards');
+    myCardsEl.innerHTML = me.cards.map((card, idx) => `
+        <div class="my-card card-${card.color} ${!isMyTurn ? 'disabled' : ''}" 
+             onclick="${isMyTurn ? `tryPlayCard(${idx})` : ''}">
+            ${formatValue(card)}
+        </div>
+    `).join('');
+    
+    // Другие игроки
+    const othersEl = document.getElementById('otherPlayers');
+    othersEl.innerHTML = gameState.players
+        .filter((_, idx) => idx !== myPlayerIndex)
+        .map((p, idx) => {
+            const realIdx = gameState.players.indexOf(p);
+            const isActive = realIdx === gameState.currentPlayerIndex;
+            return `
+                <div class="opponent-row ${isActive ? 'active-player' : ''}">
+                    <div class="opponent-name">${p.name} ${p.cards.length === 0 ? '🏆' : ''}</div>
+                    <div class="opponent-cards">
+                        ${Array(Math.min(p.cards.length, 7)).fill('<div class="mini-card"></div>').join('')}
+                        ${p.cards.length > 7 ? `<span style="color:white;font-size:0.8rem;">+${p.cards.length - 7}</span>` : ''}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    
+    // Кнопка UNO
+    const unoBtn = document.getElementById('unoGameBtn');
+    if (me.cards.length <= 2) {
+        unoBtn.style.animation = 'pulse 1s infinite';
+    } else {
+        unoBtn.style.animation = 'none';
+    }
+}
+
+function tryPlayCard(cardIndex) {
+    if (gameState.currentPlayerIndex !== myPlayerIndex) return;
+    
+    const me = gameState.players[myPlayerIndex];
+    const card = me.cards[cardIndex];
+    
+    if (!canPlayCard(card)) {
+        showToast('❌ Карта не подходит!');
+        return;
+    }
+    
+    // Если дикая карта - выбор цвета
+    if (card.color === 'wild') {
+        window.pendingCardIndex = cardIndex;
+        document.getElementById('colorPickerOverlay').classList.remove('hidden');
+        return;
+    }
+    
+    executePlayCard(cardIndex, null);
+}
+
+function pickColor(color) {
+    document.getElementById('colorPickerOverlay').classList.add('hidden');
+    executePlayCard(window.pendingCardIndex, color);
+}
+
+function executePlayCard(cardIndex, chosenColor) {
+    const me = gameState.players[myPlayerIndex];
+    const card = me.cards.splice(cardIndex, 1)[0];
+    
+    if (chosenColor) {
+        card.color = chosenColor;
+    }
+    
+    gameState.discardPile.push(card);
+    gameState.currentColor = card.color;
+    gameState.currentValue = card.value;
+    
+    // Проверка победы
+    if (me.cards.length === 0) {
+        gameState.status = 'finished';
+        broadcastToAll({
+            type: 'game-over',
+            winnerName: me.name,
+            gameState: gameState
+        });
+        showToast('🏆 ТЫ ПОБЕДИЛ!');
+        setTimeout(() => location.reload(), 3000);
+        return;
+    }
+    
+    // Эффекты карт
+    const totalPlayers = gameState.players.length;
+    
+    if (card.value === 'skip') {
+        gameState.currentPlayerIndex = getNextPlayer(gameState.currentPlayerIndex, totalPlayers, gameState.direction);
+        gameState.currentPlayerIndex = getNextPlayer(gameState.currentPlayerIndex, totalPlayers, gameState.direction);
+    } else if (card.value === '+2') {
+        const victim = getNextPlayer(gameState.currentPlayerIndex, totalPlayers, gameState.direction);
+        for (let i = 0; i < 2; i++) {
+            if (gameState.deck.length === 0) reshuffleDeck();
+            gameState.players[victim].cards.push(gameState.deck.pop());
+        }
+        gameState.currentPlayerIndex = getNextPlayer(victim, totalPlayers, gameState.direction);
+    } else if (card.value === 'reverse') {
+        gameState.direction *= -1;
+        gameState.currentPlayerIndex = getNextPlayer(gameState.currentPlayerIndex, totalPlayers, gameState.direction);
+    } else if (card.value === 'wild+4') {
+        const victim = getNextPlayer(gameState.currentPlayerIndex, totalPlayers, gameState.direction);
+        for (let i = 0; i < 4; i++) {
+            if (gameState.deck.length === 0) reshuffleDeck();
+            gameState.players[victim].cards.push(gameState.deck.pop());
+        }
+        gameState.currentPlayerIndex = getNextPlayer(victim, totalPlayers, gameState.direction);
+    } else {
+        gameState.currentPlayerIndex = getNextPlayer(gameState.currentPlayerIndex, totalPlayers, gameState.direction);
+    }
+    
+    // Синхронизация
+    if (isHost) {
+        broadcastToAll({
+            type: 'game-update',
+            gameState: gameState
+        });
+        renderGame();
+    } else {
+        sendToHost({
+            type: 'game-update',
+            gameState: gameState
+        });
+        renderGame();
+    }
+}
+
+function drawCard() {
+    if (gameState.currentPlayerIndex !== myPlayerIndex) return;
+    if (gameState.deck.length === 0) reshuffleDeck();
+    
+    const me = gameState.players[myPlayerIndex];
+    const card = gameState.deck.pop();
+    me.cards.push(card);
+    
+    if (canPlayCard(card)) {
+        showToast('Можешь сыграть эту карту!');
+    } else {
+        gameState.currentPlayerIndex = getNextPlayer(
+            gameState.currentPlayerIndex,
+            gameState.players.length,
+            gameState.direction
+        );
+        showToast('Карта не подходит, ход переходит');
+    }
+    
+    if (isHost) {
+        broadcastToAll({ type: 'game-update', gameState: gameState });
+    } else {
+        sendToHost({ type: 'game-update', gameState: gameState });
+    }
+    renderGame();
+}
+
+function reshuffleDeck() {
+    const top = gameState.discardPile.pop();
+    gameState.deck = shuffle(gameState.discardPile);
+    gameState.discardPile = [top];
+}
+
+function getNextPlayer(current, total, direction) {
+    return (current + direction + total) % total;
+}
+
+function showToast(msg) {
+    const toast = document.createElement('div');
+    toast.className = 'toast';
+    toast.textContent = msg;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2000);
+}
+
+// ==================== ОБРАБОТЧИКИ КНОПОК ====================
+document.getElementById('drawPileBtn').addEventListener('click', drawCard);
+
+document.getElementById('unoGameBtn').addEventListener('click', () => {
+    showToast('🔴 UNO!');
+});
+
+// Обработка закрытия
+window.addEventListener('beforeunload', () => {
+    if (peer) {
+        peer.destroy();
+    }
+});
+</script>
+</body>
+</html>
