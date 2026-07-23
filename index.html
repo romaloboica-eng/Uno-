@@ -3,7 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>UNO Online — играй с друзьями</title>
+    <title>UNO Online — Firebase</title>
+    
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    
     <style>
         * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; margin: 0; padding: 0; }
         body { 
@@ -24,14 +29,9 @@
             border: 2px solid #0f3460;
             min-height: 600px;
         }
-        .screen {
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-        }
+        .screen { display: flex; flex-direction: column; gap: 16px; }
         .hidden { display: none !important; }
 
-        /* Кнопки */
         .btn {
             background: #e94560; 
             border: none; 
@@ -51,6 +51,7 @@
         .btn.secondary { background: #533483; box-shadow: 0 6px 0 #311f50; }
         .btn.green { background: #4caf50; box-shadow: 0 6px 0 #2e7d32; }
         .btn.small { padding: 12px 16px; font-size: 14px; }
+        .btn:disabled { opacity: 0.5; transform: none; box-shadow: 0 6px 0 #444; cursor: not-allowed; }
 
         input {
             width: 100%;
@@ -88,6 +89,8 @@
             flex-direction: column;
             gap: 8px;
             margin: 12px 0;
+            max-height: 300px;
+            overflow-y: auto;
         }
         .player-item {
             background: #1a1a40;
@@ -102,11 +105,7 @@
         .player-item .status { font-size: 14px; color: #888; }
         .player-item .status.ready { color: #4caf50; }
 
-        .game-area {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
+        .game-area { display: flex; flex-direction: column; gap: 10px; }
         .top-game {
             display: flex;
             justify-content: space-between;
@@ -132,6 +131,7 @@
             color: white; text-shadow: 2px 2px 0 rgba(0,0,0,0.3);
             box-shadow: 0 8px 0 rgba(0,0,0,0.4);
             border: 2px solid rgba(255,255,255,0.2);
+            transition: 0.1s;
         }
         .card-large.red { background: #e94560; }
         .card-large.blue { background: #29b6f6; }
@@ -143,7 +143,10 @@
         .color-picker {
             display: flex; gap: 16px; flex-wrap: wrap; justify-content: center;
         }
-        .color-btn { width: 48px; height: 48px; border-radius: 50%; border: 3px solid white; box-shadow: 0 4px 0 #000; }
+        .color-btn { 
+            width: 48px; height: 48px; border-radius: 50%; border: 3px solid white; 
+            box-shadow: 0 4px 0 #000; cursor: pointer;
+        }
         .color-btn:active { transform: scale(0.88); }
 
         .hand {
@@ -179,36 +182,45 @@
             display: flex; gap: 10px; flex-wrap: wrap;
         }
         .btn-group .btn { flex: 1; min-width: 80px; padding: 14px 10px; font-size: 14px; }
+        
+        .connection-status {
+            color: #888;
+            font-size: 12px;
+            text-align: center;
+            padding: 4px;
+        }
+        .connection-status.online { color: #4caf50; }
+        .connection-status.offline { color: #e94560; }
     </style>
 </head>
 <body>
 <div id="app">
-    <!-- ===== ЭКРАН ВХОДА ===== -->
+    <!-- ЭКРАН ВХОДА -->
     <div id="lobby-screen" class="screen">
         <div style="text-align:center;color:white;font-size:28px;font-weight:900;margin:10px 0;">🃏 UNO</div>
-        <div style="color:#aaa;text-align:center;font-size:14px;margin-bottom:10px;">Играй с друзьями в реальном времени</div>
+        <div style="color:#aaa;text-align:center;font-size:14px;margin-bottom:10px;">Играй с друзьями через интернет</div>
+        <div class="connection-status" id="conn-status">⏳ Подключение к Firebase...</div>
         
         <button class="btn green" id="create-room-btn">🚀 Создать комнату</button>
         <div style="display:flex;gap:10px;align-items:center;color:#888;font-size:12px;">— или —</div>
-        <input type="text" id="room-code-input" maxlength="4" placeholder="Введите код 4 цифры" inputmode="numeric">
+        <input type="text" id="room-code-input" maxlength="4" placeholder="Код комнаты (4 цифры)" inputmode="numeric">
         <button class="btn secondary" id="join-room-btn">🔗 Подключиться</button>
-        
-        <div style="margin-top:10px;color:#555;font-size:12px;text-align:center;">Код показывается хосту после создания</div>
+        <input type="text" id="player-name-input" placeholder="Твоё имя" maxlength="15" style="font-size:16px;letter-spacing:1px;padding:14px;">
     </div>
 
-    <!-- ===== ЭКРАН ЛОББИ (ОЖИДАНИЕ) ===== -->
+    <!-- ЭКРАН ЛОББИ -->
     <div id="lobby-wait-screen" class="screen hidden">
         <div class="lobby-info">
             <div style="color:#888;font-size:14px;">КОД КОМНАТЫ</div>
             <div class="code" id="room-code-display">0000</div>
-            <div style="color:#aaa;font-size:13px;margin:8px 0;">Поделись этим кодом с друзьями</div>
+            <div style="color:#aaa;font-size:13px;margin:8px 0;">Поделись кодом с друзьями</div>
             <div class="players-list" id="players-list"></div>
             <button class="btn" id="start-game-btn">🎮 Начать игру (2-4 игрока)</button>
-            <button class="btn secondary small" id="leave-lobby-btn" style="margin-top:8px;">Выйти</button>
+            <button class="btn secondary small" id="leave-lobby-btn" style="margin-top:8px;">🚪 Выйти</button>
         </div>
     </div>
 
-    <!-- ===== ЭКРАН ИГРЫ ===== -->
+    <!-- ЭКРАН ИГРЫ -->
     <div id="game-screen" class="screen hidden">
         <div class="game-area">
             <div class="top-game">
@@ -239,581 +251,573 @@
 
 <script>
     // ============================================================
-    //  🚀  МНОГОПОЛЬЗОВАТЕЛЬСКАЯ UNO (локальный "сервер" через BroadcastChannel)
-    //  Работает на телефонах в одной сети (WiFi) или на одном устройстве.
-    //  Для игры через интернет нужен будет сервер, но для начала — идеально!
+    //  🔥  UNO НА FIREBASE — ИГРАЙ С ДРУЗЬЯМИ ПО ВСЕМУ МИРУ
     // ============================================================
 
-    (function() {
-        "use strict";
+    // ----- КОНФИГУРАЦИЯ FIREBASE (ТВОИ ДАННЫЕ) -----
+    const firebaseConfig = {
+        apiKey: "AIzaSyDRWsZnCOZND2dihWWKEuoATZFYWlUPzlk",
+        authDomain: "unon-ae446.firebaseapp.com",
+        projectId: "unon-ae446",
+        storageBucket: "unon-ae446.firebasestorage.app",
+        messagingSenderId: "259307780211",
+        appId: "1:259307780211:web:2e45a483713d36c963d206"
+    };
 
-        // ----- СОСТОЯНИЕ ИГРОКА -----
-        let playerName = 'Игрок_' + Math.floor(Math.random() * 1000);
-        let roomCode = '';
-        let isHost = false;
-        let playerId = null;
-        let gameState = null; // { players: [{id, name, cardsCount, isReady}], currentPlayer, discardPile, deck, direction, turn }
-        let myCards = [];
+    // ИНИЦИАЛИЗАЦИЯ FIREBASE
+    const app = firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
 
-        // DOM элементы
-        const lobbyScreen = document.getElementById('lobby-screen');
-        const lobbyWaitScreen = document.getElementById('lobby-wait-screen');
-        const gameScreen = document.getElementById('game-screen');
-        const roomCodeDisplay = document.getElementById('room-code-display');
-        const playersListEl = document.getElementById('players-list');
-        const startGameBtn = document.getElementById('start-game-btn');
-        const roomCodeInput = document.getElementById('room-code-input');
-        const createRoomBtn = document.getElementById('create-room-btn');
-        const joinRoomBtn = document.getElementById('join-room-btn');
-        const leaveLobbyBtn = document.getElementById('leave-lobby-btn');
+    // ----- ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ -----
+    let playerId = null;
+    let playerName = 'Игрок_' + Math.floor(Math.random() * 1000);
+    let roomCode = null;
+    let isHost = false;
+    let gameState = null;
+    let myCards = [];
+    let roomRef = null;
+    let isGameStarted = false;
+    let isWaitingForColor = false;
+    let pendingDraw4 = false;
+
+    // DOM элементы
+    const lobbyScreen = document.getElementById('lobby-screen');
+    const lobbyWaitScreen = document.getElementById('lobby-wait-screen');
+    const gameScreen = document.getElementById('game-screen');
+    const roomCodeDisplay = document.getElementById('room-code-display');
+    const playersListEl = document.getElementById('players-list');
+    const startGameBtn = document.getElementById('start-game-btn');
+    const roomCodeInput = document.getElementById('room-code-input');
+    const playerNameInput = document.getElementById('player-name-input');
+    const createRoomBtn = document.getElementById('create-room-btn');
+    const joinRoomBtn = document.getElementById('join-room-btn');
+    const leaveLobbyBtn = document.getElementById('leave-lobby-btn');
+    const connStatus = document.getElementById('conn-status');
+    
+    const gameDiscard = document.getElementById('game-discard');
+    const gameHand = document.getElementById('game-hand');
+    const gameStatus = document.getElementById('game-status');
+    const gameStatusMsg = document.getElementById('game-status-msg');
+    const gameTurn = document.getElementById('game-turn');
+    const gamePlayers = document.getElementById('game-players');
+    const gameDrawBtn = document.getElementById('game-draw');
+    const gamePassBtn = document.getElementById('game-pass');
+    const gameLeaveBtn = document.getElementById('game-leave');
+    const gameColorPicker = document.getElementById('game-color-picker');
+
+    // ----- ПРОВЕРКА ПОДКЛЮЧЕНИЯ -----
+    const connectedRef = database.ref('.info/connected');
+    connectedRef.on('value', (snap) => {
+        if (snap.val() === true) {
+            connStatus.textContent = '✅ Подключено к Firebase';
+            connStatus.className = 'connection-status online';
+        } else {
+            connStatus.textContent = '❌ Нет подключения к интернету';
+            connStatus.className = 'connection-status offline';
+        }
+    });
+
+    // ----- ФУНКЦИИ РАБОТЫ С КОМНАТАМИ -----
+    function generateRoomCode() {
+        return String(Math.floor(1000 + Math.random() * 9000));
+    }
+
+    // ----- СОЗДАНИЕ КОМНАТЫ -----
+    createRoomBtn.onclick = function() {
+        playerName = playerNameInput.value.trim() || 'Игрок_' + Math.floor(Math.random() * 1000);
+        roomCode = generateRoomCode();
+        playerId = 'host_' + Date.now();
+        isHost = true;
         
-        const gameDiscard = document.getElementById('game-discard');
-        const gameHand = document.getElementById('game-hand');
-        const gameStatus = document.getElementById('game-status');
-        const gameStatusMsg = document.getElementById('game-status-msg');
-        const gameTurn = document.getElementById('game-turn');
-        const gamePlayers = document.getElementById('game-players');
-        const gameDrawBtn = document.getElementById('game-draw');
-        const gamePassBtn = document.getElementById('game-pass');
-        const gameLeaveBtn = document.getElementById('game-leave');
-        const gameColorPicker = document.getElementById('game-color-picker');
-
-        // ----- BroadcastChannel (общение между вкладками/устройствами в одной сети) -----
-        let channel = null;
-        let isChannelReady = false;
-
-        function initChannel(room) {
-            try {
-                channel = new BroadcastChannel('uno_room_' + room);
-                channel.onmessage = (e) => {
-                    handleMessage(e.data);
-                };
-                isChannelReady = true;
-                console.log('[UNO] Канал создан для комнаты', room);
-            } catch(e) {
-                alert('Ваш браузер не поддерживает многопользовательскую игру. Используйте Chrome или Edge.');
-                console.error(e);
-            }
-        }
-
-        function sendMessage(data) {
-            if (channel && isChannelReady) {
-                data.from = playerId;
-                data.room = roomCode;
-                channel.postMessage(data);
-            }
-        }
-
-        // ----- ОБРАБОТКА СООБЩЕНИЙ -----
-        function handleMessage(data) {
-            if (data.room !== roomCode) return;
-            if (data.from === playerId) return; // свои сообщения игнорируем
-
-            console.log('[UNO] Получено:', data.type, data);
-
-            switch(data.type) {
-                case 'player_join':
-                    addPlayerToList(data.player);
-                    break;
-                case 'player_leave':
-                    removePlayerFromList(data.playerId);
-                    break;
-                case 'game_start':
-                    startGame(data.gameState);
-                    break;
-                case 'game_update':
-                    updateGame(data.gameState);
-                    break;
-                case 'card_played':
-                    playCardRemote(data);
-                    break;
-                case 'card_drawn':
-                    drawCardRemote(data);
-                    break;
-                case 'turn_skipped':
-                    skipTurnRemote(data);
-                    break;
-                case 'color_chosen':
-                    chooseColorRemote(data);
-                    break;
-                case 'game_over':
-                    gameOverRemote(data);
-                    break;
-                case 'lobby_update':
-                    updateLobby(data.players);
-                    break;
-            }
-        }
-
-        // ----- ЛОББИ -----
-        function addPlayerToList(player) {
-            const list = document.getElementById('players-list');
-            const item = document.createElement('div');
-            item.className = 'player-item' + (player.isHost ? ' host' : '');
-            item.id = 'player-' + player.id;
-            item.innerHTML = `
-                <span class="name">${player.isHost ? '👑 ' : ''}${player.name}</span>
-                <span class="status ${player.isReady ? 'ready' : ''}">${player.isReady ? '✅ Готов' : '⏳ Ожидает'}</span>
-            `;
-            list.appendChild(item);
-        }
-
-        function removePlayerFromList(playerId) {
-            const el = document.getElementById('player-' + playerId);
-            if (el) el.remove();
-        }
-
-        function updateLobby(players) {
-            const list = document.getElementById('players-list');
-            list.innerHTML = '';
-            players.forEach(p => addPlayerToList(p));
-            // Обновить кнопку старта
-            if (isHost) {
-                const readyCount = players.filter(p => p.isReady).length;
-                startGameBtn.textContent = readyCount >= 2 ? `🎮 Начать игру (${readyCount} готовы)` : '⏳ Нужно минимум 2 игрока';
-                startGameBtn.disabled = readyCount < 2;
-            }
-        }
-
-        // ----- СОЗДАНИЕ / ПОДКЛЮЧЕНИЕ -----
-        createRoomBtn.onclick = function() {
-            roomCode = String(Math.floor(1000 + Math.random() * 9000));
-            playerId = 'host_' + Date.now();
-            isHost = true;
-            initChannel(roomCode);
-            
-            // Отправить сообщение о создании комнаты
-            const playerData = { id: playerId, name: playerName, isHost: true, isReady: false };
-            sendMessage({ type: 'lobby_init', player: playerData, players: [playerData] });
-            
+        roomRef = database.ref('rooms/' + roomCode);
+        
+        // Создаем комнату
+        const roomData = {
+            host: playerId,
+            players: {
+                [playerId]: {
+                    name: playerName,
+                    isHost: true,
+                    isReady: false,
+                    cards: []
+                }
+            },
+            gameStarted: false,
+            createdAt: Date.now()
+        };
+        
+        roomRef.set(roomData).then(() => {
             showLobbyWait();
             roomCodeDisplay.textContent = roomCode;
-            // Добавляем себя в список
-            addPlayerToList(playerData);
-        };
+            listenRoomChanges();
+            updatePlayersList();
+        }).catch(err => {
+            alert('Ошибка создания комнаты: ' + err.message);
+        });
+    };
 
-        joinRoomBtn.onclick = function() {
-            const code = roomCodeInput.value.trim();
-            if (code.length !== 4 || isNaN(code)) {
-                alert('Введи 4 цифры кода комнаты');
+    // ----- ПОДКЛЮЧЕНИЕ К КОМНАТЕ -----
+    joinRoomBtn.onclick = function() {
+        const code = roomCodeInput.value.trim();
+        if (code.length !== 4 || isNaN(code)) {
+            alert('Введи 4 цифры кода комнаты');
+            return;
+        }
+        
+        playerName = playerNameInput.value.trim() || 'Игрок_' + Math.floor(Math.random() * 1000);
+        roomCode = code;
+        playerId = 'player_' + Date.now();
+        isHost = false;
+        
+        roomRef = database.ref('rooms/' + roomCode);
+        
+        // Проверяем существование комнаты
+        roomRef.once('value').then(snapshot => {
+            if (!snapshot.exists()) {
+                alert('Комната с таким кодом не найдена!');
                 return;
             }
-            roomCode = code;
-            playerId = 'player_' + Date.now();
-            isHost = false;
-            initChannel(roomCode);
             
-            const playerData = { id: playerId, name: playerName, isHost: false, isReady: false };
-            sendMessage({ type: 'player_join', player: playerData });
-            
-            showLobbyWait();
-            roomCodeDisplay.textContent = roomCode;
-            addPlayerToList(playerData);
-            
-            // Запросить текущее состояние лобби
-            setTimeout(() => {
-                sendMessage({ type: 'lobby_request' });
-            }, 300);
-        };
-
-        leaveLobbyBtn.onclick = function() {
-            if (isHost) {
-                // Если хост уходит, закрываем комнату
-                sendMessage({ type: 'lobby_close' });
-            } else {
-                sendMessage({ type: 'player_leave', playerId: playerId });
+            const data = snapshot.val();
+            if (data.gameStarted) {
+                alert('Игра уже началась!');
+                return;
             }
-            channel.close();
-            isChannelReady = false;
-            showLobbyScreen();
-        };
+            
+            // Добавляем игрока
+            const updates = {};
+            updates['players/' + playerId] = {
+                name: playerName,
+                isHost: false,
+                isReady: false,
+                cards: []
+            };
+            
+            roomRef.update(updates).then(() => {
+                showLobbyWait();
+                roomCodeDisplay.textContent = roomCode;
+                listenRoomChanges();
+                updatePlayersList();
+            });
+        }).catch(err => {
+            alert('Ошибка подключения: ' + err.message);
+        });
+    };
 
-        function showLobbyScreen() {
-            lobbyScreen.classList.remove('hidden');
-            lobbyWaitScreen.classList.add('hidden');
-            gameScreen.classList.add('hidden');
+    // ----- СЛУШАЕМ ИЗМЕНЕНИЯ В КОМНАТЕ -----
+    function listenRoomChanges() {
+        roomRef.on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (!data) {
+                // Комната удалена
+                alert('Комната была закрыта хостом');
+                leaveRoom();
+                return;
+            }
+            
+            // Обновляем список игроков
+            updatePlayersList(data);
+            
+            // Проверяем, началась ли игра
+            if (data.gameStarted && !isGameStarted) {
+                // Игра началась!
+                isGameStarted = true;
+                gameState = data.gameState;
+                myCards = data.gameState.playerCards[playerId] || [];
+                showGameScreen();
+                updateGameUI(gameState);
+            } else if (data.gameStarted && isGameStarted) {
+                // Обновление игрового состояния
+                if (data.gameState) {
+                    gameState = data.gameState;
+                    myCards = data.gameState.playerCards[playerId] || [];
+                    updateGameUI(gameState);
+                }
+            }
+        });
+    }
+
+    // ----- ОБНОВЛЕНИЕ СПИСКА ИГРОКОВ -----
+    function updatePlayersList(data) {
+        if (!data) {
+            roomRef.once('value').then(snap => {
+                if (snap.exists()) updatePlayersList(snap.val());
+            });
+            return;
         }
-
-        function showLobbyWait() {
-            lobbyScreen.classList.add('hidden');
-            lobbyWaitScreen.classList.remove('hidden');
-            gameScreen.classList.add('hidden');
+        
+        const players = data.players || {};
+        const playerArray = Object.keys(players).map(id => ({
+            id: id,
+            ...players[id]
+        }));
+        
+        // Обновляем UI
+        const list = document.getElementById('players-list');
+        list.innerHTML = '';
+        playerArray.forEach(p => {
+            const item = document.createElement('div');
+            item.className = 'player-item' + (p.isHost ? ' host' : '');
+            item.id = 'player-' + p.id;
+            item.innerHTML = `
+                <span class="name">${p.isHost ? '👑 ' : ''}${p.name}</span>
+                <span class="status ${p.isReady ? 'ready' : ''}">${p.isReady ? '✅ Готов' : '⏳ Ожидает'}</span>
+            `;
+            list.appendChild(item);
+        });
+        
+        // Обновляем кнопку старта (только для хоста)
+        if (isHost && data.host === playerId) {
+            const readyCount = playerArray.filter(p => p.isReady).length;
+            const totalPlayers = playerArray.length;
+            if (totalPlayers >= 2 && readyCount === totalPlayers) {
+                startGameBtn.disabled = false;
+                startGameBtn.textContent = `🎮 Начать игру (${totalPlayers} игроков)`;
+            } else if (totalPlayers < 2) {
+                startGameBtn.disabled = true;
+                startGameBtn.textContent = `⏳ Нужно минимум 2 игрока (сейчас ${totalPlayers})`;
+            } else {
+                startGameBtn.disabled = true;
+                startGameBtn.textContent = `⏳ Ожидаем готовности (${readyCount}/${totalPlayers})`;
+            }
         }
+    }
 
-        function showGameScreen() {
-            lobbyScreen.classList.add('hidden');
-            lobbyWaitScreen.classList.add('hidden');
-            gameScreen.classList.remove('hidden');
-        }
-
-        // ----- СТАРТ ИГРЫ (только хост) -----
-        startGameBtn.onclick = function() {
-            if (!isHost) return;
-            // Проверяем, что минимум 2 игрока
-            const players = getPlayersFromList();
-            if (players.length < 2) {
+    // ----- СТАРТ ИГРЫ (ТОЛЬКО ХОСТ) -----
+    startGameBtn.onclick = function() {
+        if (!isHost) return;
+        
+        roomRef.once('value').then(snapshot => {
+            const data = snapshot.val();
+            if (!data) return;
+            
+            const players = data.players || {};
+            const playerArray = Object.keys(players).map(id => ({
+                id: id,
+                ...players[id]
+            }));
+            
+            if (playerArray.length < 2) {
                 alert('Нужно минимум 2 игрока!');
                 return;
             }
-            // Генерируем колоду и раздаем карты
-            const gameData = initGameData(players);
-            sendMessage({ type: 'game_start', gameState: gameData });
-            startGame(gameData);
+            
+            // Инициализируем игру
+            const gameData = initGameData(playerArray);
+            
+            // Сохраняем в Firebase
+            roomRef.update({
+                gameStarted: true,
+                gameState: gameData
+            }).then(() => {
+                isGameStarted = true;
+                gameState = gameData;
+                myCards = gameData.playerCards[playerId] || [];
+                showGameScreen();
+                updateGameUI(gameData);
+            });
+        });
+    };
+
+    // ----- ИНИЦИАЛИЗАЦИЯ ИГРЫ -----
+    function initGameData(players) {
+        let deck = createDeck();
+        let playerCards = {};
+        players.forEach(p => {
+            playerCards[p.id] = [];
+            for (let i = 0; i < 7; i++) {
+                const card = deck.pop();
+                if (card) playerCards[p.id].push(card);
+            }
+        });
+        
+        let discard = deck.pop();
+        while (discard && (discard.value === 'wild' || discard.value === 'draw4')) {
+            deck.push(discard);
+            shuffleArray(deck);
+            discard = deck.pop();
+        }
+        
+        return {
+            players: players.map(p => ({ ...p, cardsCount: playerCards[p.id].length })),
+            playerCards: playerCards,
+            deck: deck,
+            discardPile: [discard || { color: 'red', value: '0' }],
+            currentPlayer: players[0].id,
+            direction: 1,
+            turn: 0,
+            started: true,
+            waitingForColor: false,
+            pendingDraw4: false
         };
+    }
 
-        function getPlayersFromList() {
-            const items = document.querySelectorAll('#players-list .player-item');
-            const players = [];
-            items.forEach(el => {
-                const id = el.id.replace('player-', '');
-                const name = el.querySelector('.name').textContent.replace('👑 ', '');
-                const isHost = el.classList.contains('host');
-                const isReady = el.querySelector('.status').classList.contains('ready');
-                players.push({ id, name, isHost, isReady });
-            });
-            return players;
-        }
-
-        // ----- ИГРОВАЯ ЛОГИКА (серверная часть у хоста) -----
-        function initGameData(players) {
-            // Создаем колоду
-            let deck = createDeck();
-            let playerCards = {};
-            players.forEach(p => {
-                playerCards[p.id] = [];
-                for (let i=0; i<7; i++) {
-                    playerCards[p.id].push(deck.pop());
-                }
-            });
-            // Первая карта
-            let discard = deck.pop();
-            while (discard.value === 'wild' || discard.value === 'draw4') {
-                deck.push(discard);
-                shuffleArray(deck);
-                discard = deck.pop();
+    function createDeck() {
+        const colors = ['red', 'blue', 'green', 'yellow'];
+        const values = ['0','1','2','3','4','5','6','7','8','9','skip','reverse','draw2'];
+        const newDeck = [];
+        for (let color of colors) {
+            for (let val of values) {
+                newDeck.push({ color, value: val });
+                if (val !== '0') newDeck.push({ color, value: val });
             }
-            return {
-                players: players.map(p => ({ ...p, cardsCount: playerCards[p.id].length })),
-                playerCards: playerCards,
-                deck: deck,
-                discardPile: [discard],
-                currentPlayer: players[0].id, // первый игрок ходит
-                direction: 1,
-                turn: 0,
-                started: true
-            };
         }
-
-        function createDeck() {
-            const colors = ['red', 'blue', 'green', 'yellow'];
-            const values = ['0','1','2','3','4','5','6','7','8','9','skip','reverse','draw2'];
-            const newDeck = [];
-            for (let color of colors) {
-                for (let val of values) {
-                    newDeck.push({ color, value: val });
-                    if (val !== '0') newDeck.push({ color, value: val });
-                }
-            }
-            for (let i=0; i<4; i++) {
-                newDeck.push({ color: 'wild', value: 'wild' });
-                newDeck.push({ color: 'wild', value: 'draw4' });
-            }
-            return shuffleArray(newDeck);
+        for (let i = 0; i < 4; i++) {
+            newDeck.push({ color: 'wild', value: 'wild' });
+            newDeck.push({ color: 'wild', value: 'draw4' });
         }
+        return shuffleArray(newDeck);
+    }
 
-        function shuffleArray(arr) {
-            for (let i = arr.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [arr[i], arr[j]] = [arr[j], arr[i]];
-            }
-            return arr;
+    function shuffleArray(arr) {
+        for (let i = arr.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [arr[i], arr[j]] = [arr[j], arr[i]];
         }
+        return arr;
+    }
 
-        // ----- ФУНКЦИИ ДЛЯ ИГРЫ (клиент) -----
-        function startGame(gameData) {
-            gameState = gameData;
-            myCards = gameData.playerCards[playerId] || [];
-            showGameScreen();
-            updateGameUI(gameData);
-            gameStatusMsg.textContent = '🎮 Игра началась!';
-        }
+    // ----- ОТОБРАЖЕНИЕ ИГРЫ -----
+    function showGameScreen() {
+        lobbyScreen.classList.add('hidden');
+        lobbyWaitScreen.classList.add('hidden');
+        gameScreen.classList.remove('hidden');
+    }
 
-        function updateGame(gameData) {
-            gameState = gameData;
-            myCards = gameData.playerCards[playerId] || [];
-            updateGameUI(gameData);
-        }
+    function showLobbyWait() {
+        lobbyScreen.classList.add('hidden');
+        lobbyWaitScreen.classList.remove('hidden');
+        gameScreen.classList.add('hidden');
+    }
 
-        function updateGameUI(gameData) {
-            // Отображаем карту сброса
-            const topCard = gameData.discardPile[gameData.discardPile.length - 1];
-            renderCard(gameDiscard, topCard);
-            
-            // Отображаем руку
-            gameHand.innerHTML = '';
-            myCards.forEach((card, index) => {
-                const el = document.createElement('div');
-                renderCard(el, card);
-                el.className = 'card ' + card.color;
-                el.onclick = () => playCard(index);
-                gameHand.appendChild(el);
-            });
+    function showLobbyScreen() {
+        lobbyScreen.classList.remove('hidden');
+        lobbyWaitScreen.classList.add('hidden');
+        gameScreen.classList.add('hidden');
+    }
 
-            // Информация о ходе
-            const currentPlayer = gameData.players.find(p => p.id === gameData.currentPlayer);
-            if (currentPlayer) {
-                if (currentPlayer.id === playerId) {
-                    gameTurn.textContent = '🎯 Твой ход!';
-                    gameStatus.textContent = 'Выбери карту';
-                } else {
-                    gameTurn.textContent = `⏳ Ход: ${currentPlayer.name}`;
-                    gameStatus.textContent = 'Ожидание...';
-                }
-            }
-            gamePlayers.textContent = `👥 ${gameData.players.length}`;
-
-            // Скрыть пикер цвета
-            gameColorPicker.classList.add('hidden');
-        }
-
-        function renderCard(el, card) {
-            if (!card) {
-                el.textContent = '🟥';
-                el.className = 'card-large';
-                return;
-            }
-            const symbols = {
-                '0':'0','1':'1','2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9',
-                'skip':'⊘','reverse':'⟳','draw2':'+2','wild':'★','draw4':'+4'
-            };
-            el.textContent = symbols[card.value] || card.value;
-            el.className = 'card-large ' + (card.color === 'wild' ? 'wild' : card.color);
-        }
-
-        // ----- ХОДЫ ИГРОКА -----
-        function playCard(index) {
-            if (!gameState || gameState.currentPlayer !== playerId) {
-                gameStatusMsg.textContent = '❌ Сейчас не твой ход!';
-                return;
-            }
-            if (gameState.waitingForColor) {
-                gameStatusMsg.textContent = '⏳ Сначала выбери цвет!';
-                return;
-            }
-
-            const card = myCards[index];
-            const topCard = gameState.discardPile[gameState.discardPile.length - 1];
-            
-            // Проверка: можно ли положить
-            if (card.color === 'wild' || card.color === topCard.color || card.value === topCard.value) {
-                // Играем карту
-                sendMessage({ 
-                    type: 'card_played', 
-                    card: card, 
-                    cardIndex: index,
-                    playerId: playerId 
-                });
+    // ----- ОБНОВЛЕНИЕ UI ИГРЫ -----
+    function updateGameUI(gameData) {
+        if (!gameData) return;
+        
+        // Верхняя карта
+        const topCard = gameData.discardPile[gameData.discardPile.length - 1];
+        renderCard(gameDiscard, topCard);
+        
+        // Рука игрока
+        gameHand.innerHTML = '';
+        myCards.forEach((card, index) => {
+            const el = document.createElement('div');
+            renderCard(el, card, true);
+            el.className = 'card ' + card.color;
+            el.onclick = () => playCard(index);
+            gameHand.appendChild(el);
+        });
+        
+        // Текущий ход
+        const currentPlayer = gameData.players ? gameData.players.find(p => p.id === gameData.currentPlayer) : null;
+        if (currentPlayer) {
+            if (currentPlayer.id === playerId) {
+                gameTurn.textContent = '🎯 Твой ход!';
+                gameStatus.textContent = 'Выбери карту';
             } else {
-                gameStatusMsg.textContent = '❌ Нельзя положить эту карту!';
+                gameTurn.textContent = `⏳ Ход: ${currentPlayer.name}`;
+                gameStatus.textContent = 'Ожидание...';
             }
         }
-
-        // ----- ОБРАБОТЧИКИ ДЕЙСТВИЙ (удаленные) -----
-        function playCardRemote(data) {
-            // Удаляем карту у игрока
-            const playerCards = gameState.playerCards[data.playerId];
-            if (playerCards) {
-                const idx = playerCards.findIndex((c, i) => i === data.cardIndex);
-                if (idx !== -1) playerCards.splice(idx, 1);
-            }
-            // Добавляем в сброс
-            gameState.discardPile.push(data.card);
-            
-            // Проверка на спец. карты
-            const card = data.card;
-            if (card.value === 'skip') {
-                // Пропустить следующего
-                gameState.currentPlayer = getNextPlayer(gameState.currentPlayer);
-            } else if (card.value === 'reverse') {
-                gameState.direction *= -1;
-            } else if (card.value === 'draw2') {
-                const nextPlayer = getNextPlayer(gameState.currentPlayer);
-                const cards = gameState.playerCards[nextPlayer] || [];
-                for (let i=0; i<2; i++) {
-                    const drawn = gameState.deck.pop();
-                    if (drawn) cards.push(drawn);
-                }
-                gameState.playerCards[nextPlayer] = cards;
-                gameState.currentPlayer = getNextPlayer(nextPlayer);
-            } else if (card.value === 'draw4') {
-                // Нужно выбрать цвет
-                gameState.waitingForColor = true;
-                gameState.pendingDraw4 = true;
-                showColorPicker();
-                return;
-            } else if (card.value === 'wild') {
-                gameState.waitingForColor = true;
-                gameState.pendingDraw4 = false;
-                showColorPicker();
-                return;
-            }
-            
-            // Следующий ход
-            if (!gameState.waitingForColor) {
-                gameState.currentPlayer = getNextPlayer(gameState.currentPlayer);
-            }
-            
-            // Проверка на победу
-            const playerCardsAfter = gameState.playerCards[data.playerId];
-            if (playerCardsAfter && playerCardsAfter.length === 0) {
-                gameOver(data.playerId);
-                return;
-            }
-            
-            broadcastGameState();
-            updateGameUI(gameState);
-        }
-
-        function getNextPlayer(currentId) {
-            const playerIds = Object.keys(gameState.playerCards);
-            const idx = playerIds.indexOf(currentId);
-            const nextIdx = (idx + gameState.direction + playerIds.length) % playerIds.length;
-            return playerIds[nextIdx];
-        }
-
-        function showColorPicker() {
+        
+        gamePlayers.textContent = `👥 ${gameData.players ? gameData.players.length : 0}`;
+        
+        // Пикер цвета
+        if (gameData.waitingForColor && gameData.currentPlayer === playerId) {
             gameColorPicker.classList.remove('hidden');
             gameStatus.textContent = '🎨 Выбери цвет!';
-            // Назначаем обработчики
-            document.querySelectorAll('#game-color-picker .color-btn').forEach(btn => {
-                btn.onclick = function() {
-                    const color = this.dataset.color;
-                    sendMessage({ type: 'color_chosen', color: color });
-                    gameColorPicker.classList.add('hidden');
-                };
-            });
+        } else {
+            gameColorPicker.classList.add('hidden');
         }
+    }
 
-        function chooseColorRemote(data) {
-            // Меняем цвет верхней карты
-            const topCard = gameState.discardPile[gameState.discardPile.length - 1];
-            if (topCard) {
-                topCard.color = data.color;
-                topCard.value = topCard.value === 'draw4' ? 'draw4' : 'wild';
-            }
-            gameState.waitingForColor = false;
+    function renderCard(el, card, small = false) {
+        if (!card) {
+            el.textContent = '🟥';
+            if (!small) el.className = 'card-large';
+            return;
+        }
+        const symbols = {
+            '0':'0','1':'1','2':'2','3':'3','4':'4','5':'5','6':'6','7':'7','8':'8','9':'9',
+            'skip':'⊘','reverse':'⟳','draw2':'+2','wild':'★','draw4':'+4'
+        };
+        el.textContent = symbols[card.value] || card.value;
+        if (!small) el.className = 'card-large ' + (card.color === 'wild' ? 'wild' : card.color);
+    }
+
+    // ----- ИГРОВЫЕ ДЕЙСТВИЯ -----
+    function playCard(index) {
+        if (!gameState || gameState.currentPlayer !== playerId) {
+            gameStatusMsg.textContent = '❌ Сейчас не твой ход!';
+            return;
+        }
+        if (gameState.waitingForColor) {
+            gameStatusMsg.textContent = '⏳ Сначала выбери цвет!';
+            return;
+        }
+        
+        const card = myCards[index];
+        const topCard = gameState.discardPile[gameState.discardPile.length - 1];
+        
+        if (card.color === 'wild' || card.color === topCard.color || card.value === topCard.value) {
+            // Отправляем действие в Firebase
+            const updates = {};
+            const playerCards = gameState.playerCards[playerId];
+            playerCards.splice(index, 1);
+            updates['gameState/playerCards/' + playerId] = playerCards;
+            updates['gameState/discardPile'] = gameState.discardPile.concat([card]);
             
-            // Если была +4, берет следующий игрок 4 карты
-            if (gameState.pendingDraw4) {
-                const nextPlayer = getNextPlayer(gameState.currentPlayer);
-                const cards = gameState.playerCards[nextPlayer] || [];
-                for (let i=0; i<4; i++) {
+            // Обработка спецкарт
+            let nextPlayer = getNextPlayer(playerId);
+            if (card.value === 'skip') {
+                nextPlayer = getNextPlayer(nextPlayer);
+            } else if (card.value === 'reverse') {
+                gameState.direction *= -1;
+                updates['gameState/direction'] = gameState.direction;
+            } else if (card.value === 'draw2') {
+                const targetCards = gameState.playerCards[nextPlayer] || [];
+                for (let i = 0; i < 2; i++) {
                     const drawn = gameState.deck.pop();
-                    if (drawn) cards.push(drawn);
+                    if (drawn) targetCards.push(drawn);
                 }
-                gameState.playerCards[nextPlayer] = cards;
-                gameState.currentPlayer = getNextPlayer(nextPlayer);
-                gameState.pendingDraw4 = false;
+                updates['gameState/playerCards/' + nextPlayer] = targetCards;
+                nextPlayer = getNextPlayer(nextPlayer);
+            } else if (card.value === 'draw4' || card.value === 'wild') {
+                // Нужно выбрать цвет
+                updates['gameState/waitingForColor'] = true;
+                updates['gameState/pendingDraw4'] = card.value === 'draw4';
+                // Не переключаем ход, ждем выбора цвета
+                roomRef.update(updates);
+                gameState.waitingForColor = true;
+                gameState.pendingDraw4 = card.value === 'draw4';
+                gameColorPicker.classList.remove('hidden');
+                gameStatus.textContent = '🎨 Выбери цвет!';
+                
+                // Назначаем обработчики для цветов
+                document.querySelectorAll('#game-color-picker .color-btn').forEach(btn => {
+                    btn.onclick = function() {
+                        const color = this.dataset.color;
+                        chooseColor(color);
+                    };
+                });
+                return;
             }
             
-            gameState.currentPlayer = getNextPlayer(gameState.currentPlayer);
-            broadcastGameState();
+            updates['gameState/currentPlayer'] = nextPlayer;
+            updates['gameState/waitingForColor'] = false;
+            
+            // Проверка на победу
+            if (playerCards.length === 0) {
+                gameOver(playerId);
+                return;
+            }
+            
+            roomRef.update(updates);
+            gameState.currentPlayer = nextPlayer;
+            gameState.waitingForColor = false;
             updateGameUI(gameState);
+            gameStatusMsg.textContent = '✅ Карта сыграна!';
+            
+        } else {
+            gameStatusMsg.textContent = '❌ Нельзя положить эту карту!';
         }
+    }
 
-        function drawCardRemote(data) {
-            const playerCards = gameState.playerCards[data.playerId];
-            if (playerCards) {
+    function getNextPlayer(currentId) {
+        const playerIds = Object.keys(gameState.playerCards);
+        const idx = playerIds.indexOf(currentId);
+        const nextIdx = (idx + gameState.direction + playerIds.length) % playerIds.length;
+        return playerIds[nextIdx];
+    }
+
+    function chooseColor(color) {
+        if (!gameState) return;
+        
+        const updates = {};
+        const topCard = gameState.discardPile[gameState.discardPile.length - 1];
+        if (topCard) {
+            topCard.color = color;
+            updates['gameState/discardPile'] = gameState.discardPile;
+        }
+        
+        let nextPlayer = getNextPlayer(gameState.currentPlayer);
+        
+        if (gameState.pendingDraw4) {
+            const targetCards = gameState.playerCards[nextPlayer] || [];
+            for (let i = 0; i < 4; i++) {
                 const drawn = gameState.deck.pop();
-                if (drawn) {
-                    playerCards.push(drawn);
-                    gameState.playerCards[data.playerId] = playerCards;
-                    // Передаем ход дальше
-                    gameState.currentPlayer = getNextPlayer(data.playerId);
-                }
+                if (drawn) targetCards.push(drawn);
             }
-            broadcastGameState();
+            updates['gameState/playerCards/' + nextPlayer] = targetCards;
+            nextPlayer = getNextPlayer(nextPlayer);
+            gameState.pendingDraw4 = false;
+        }
+        
+        updates['gameState/currentPlayer'] = nextPlayer;
+        updates['gameState/waitingForColor'] = false;
+        updates['gameState/pendingDraw4'] = false;
+        
+        roomRef.update(updates);
+        gameState.currentPlayer = nextPlayer;
+        gameState.waitingForColor = false;
+        gameColorPicker.classList.add('hidden');
+        updateGameUI(gameState);
+        gameStatusMsg.textContent = '🎨 Цвет выбран!';
+    }
+
+    // ----- ВЗЯТЬ КАРТУ -----
+    gameDrawBtn.onclick = function() {
+        if (!gameState || gameState.currentPlayer !== playerId) {
+            gameStatusMsg.textContent = '❌ Сейчас не твой ход!';
+            return;
+        }
+        if (gameState.waitingForColor) {
+            gameStatusMsg.textContent = '⏳ Сначала выбери цвет!';
+            return;
+        }
+        
+        const drawn = gameState.deck.pop();
+        if (drawn) {
+            const updates = {};
+            const cards = gameState.playerCards[playerId] || [];
+            cards.push(drawn);
+            updates['gameState/playerCards/' + playerId] = cards;
+            updates['gameState/currentPlayer'] = getNextPlayer(playerId);
+            roomRef.update(updates);
+            gameState.currentPlayer = getNextPlayer(playerId);
+            gameState.playerCards[playerId] = cards;
+            myCards = cards;
             updateGameUI(gameState);
+            gameStatusMsg.textContent = '📥 Взял карту!';
+        } else {
+            gameStatusMsg.textContent = '❌ Колода пуста!';
         }
+    };
 
-        function skipTurnRemote(data) {
-            gameState.currentPlayer = getNextPlayer(data.playerId);
-            broadcastGameState();
-            updateGameUI(gameState);
+    // ----- ПРОПУСТИТЬ ХОД -----
+    gamePassBtn.onclick = function() {
+        if (!gameState || gameState.currentPlayer !== playerId) {
+            gameStatusMsg.textContent = '❌ Сейчас не твой ход!';
+            return;
         }
+        
+        const updates = {};
+        updates['gameState/currentPlayer'] = getNextPlayer(playerId);
+        roomRef.update(updates);
+        gameState.currentPlayer = getNextPlayer(playerId);
+        updateGameUI(gameState);
+        gameStatusMsg.textContent = '⏭ Ход пропущен!';
+    };
 
-        function gameOverRemote(data) {
-            alert('🏆 Игра окончена! Победил ' + data.winnerName);
-            // Возвращаем в лобби
-            if (isHost) {
-                sendMessage({ type: 'lobby_reset' });
-            }
-            showLobbyScreen();
-        }
-
-        function gameOver(winnerId) {
-            const winner = gameState.players.find(p => p.id === winnerId);
-            sendMessage({ 
-                type: 'game_over', 
-                winnerId: winnerId, 
-                winnerName: winner ? winner.name : 'Игрок' 
-            });
-            alert('🏆 Победил ' + (winner ? winner.name : 'Игрок') + '!');
-            if (isHost) {
-                // Сброс лобби
-                sendMessage({ type: 'lobby_reset' });
-            }
-            showLobbyScreen();
-        }
-
-        function broadcastGameState() {
-            if (isHost) {
-                sendMessage({ type: 'game_update', gameState: gameState });
-            }
-        }
-
-        // ----- КНОПКИ ИГРЫ -----
-        gameDrawBtn.onclick = function() {
-            if (!gameState || gameState.currentPlayer !== playerId) {
-                gameStatusMsg.textContent = '❌ Сейчас не твой ход!';
-                return;
-            }
-            if (gameState.waitingForColor) {
-                gameStatusMsg.textContent = '⏳ Сначала выбери цвет!';
-                return;
-            }
-            sendMessage({ type: 'card_drawn', playerId: playerId });
-        };
-
-        gamePassBtn.onclick = function() {
-            if (!gameState || gameState.currentPlayer !== playerId) {
-                gameStatusMsg.textContent = '❌ Сейчас не твой ход!';
-                return;
-            }
-            sendMessage({ type: 'turn_skipped', playerId: playerId });
-        };
-
-        gameLeaveBtn.onclick = function() {
-            if (confirm('Выйти из игры?')) {
-                if (!isHost) {
-                    sendMessage({ type: 'player_leave', playerId: playerId });
-                }
-                channel.close();
-                isChannelReady = false;
-                showLobbyScreen();
-            }
-        };
-
-        // ----- ИНИЦИАЛИЗАЦИЯ СТРАНИЦЫ -----
-        showLobbyScreen();
-
-        // Обработка ввода только цифр
-        roomCodeInput.addEventListener('input', function() {
-            this.value = this.value.replace(/\D/g, '').slice(0,4);
-        });
-
-        console.log('🃏 UNO Multiplayer загружен! Создай комнату и позови друзей.');
-    })();
-</script>
-</body>
-</html>
+    // ----- ПОБЕДА -----
+    function gameOver(winnerId) {
+        const winner = gameState.players.find(p => p.id === winnerId);
+        alert('🏆 ПОБЕДА! ' + (winner ? winner.name : 'Игрок') + ' выиграл! 🎉');
+        
+        // Сбрасываем игру
